@@ -9,7 +9,8 @@ const fmt = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US"
 
 export default async function Dashboard() {
   await requireUser();
-  const [opps, cos, out] = await Promise.all([list("opportunities"), list("companies"), queueItems()]);
+  const [opps, cos, out, feedRecs] = await Promise.all([list("opportunities"), list("companies"), queueItems(), list("feed")]);
+  const brief = feedRecs.map((r) => r.data as any).filter((f) => f.type === "markets brief").sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
   const O = opps.map((r) => ({ id: r.id, ...r.data })) as any[];
   const C = cos.map((r) => ({ id: r.id, ...r.data })) as any[];
   const M = out.map((r) => ({ id: r.id, ...r.data })) as any[];
@@ -31,9 +32,36 @@ export default async function Dashboard() {
   const pipeTotal = pipe.reduce((a, b) => a + b.n, 0) || 1;
   const noAddress = M.filter((m) => ["awaiting_approval", "draft"].includes(m.status) && !/@/.test(m.to || "")).length;
 
+  const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" }));
+  const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const todayLabel = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/New_York" });
+  const followUps = M.filter((m) => m.status === "awaiting_approval" && m.type === "follow-up").length;
+  const firstDrafts = M.filter((m) => m.status === "awaiting_approval" && m.type !== "follow-up").length;
+  const sentN = stage("sent") + stage("replied");
+  const replyRate = sentN ? Math.round((stage("replied") / sentN) * 100) : 0;
+  const weekAgo = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+  const newLeads = active.filter((o) => String(o.discovered || "") >= weekAgo).length;
+  const briefItems: string[] = Array.isArray(brief?.items) ? brief.items : String(brief?.body || "").split("\n").filter(Boolean);
+
   return (<div>
-    <h1>Dashboard</h1>
-    <p className="sub">Summer 2027, paid, Philadelphia and DC first.</p>
+    <h1>{greet}, Zeki</h1>
+    <p className="sub">{todayLabel}. Summer 2027, paid, Philadelphia and DC first.</p>
+
+    <div className="kpis">
+      <div className="kpi"><span>Emails sent</span><b>{sentN}</b><em>{stage("replied")} replies ({replyRate}%)</em></div>
+      <div className="kpi"><span>Follow-ups to approve</span><b>{followUps}</b><em>{firstDrafts} first emails also waiting</em></div>
+      <div className="kpi"><span>New leads this week</span><b>{newLeads}</b><em>{active.length} active roles</em></div>
+      <div className="kpi"><span>Companies tracked</span><b>{C.length}</b><em>{M.length} outreach records</em></div>
+    </div>
+
+    <section className="card">
+      <div className="head"><b>Markets and finance brief</b><span className="mut small">{brief ? brief.date : "none yet"}</span></div>
+      {brief ? (<>
+        {brief.title && <p style={{ margin: "0 0 6px" }}><b>{brief.title}</b></p>}
+        <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{briefItems.map((t, i) => <li key={i} style={{ marginBottom: 4 }}>{t}</li>)}</ul>
+        <p className="mut small" style={{ marginBottom: 0 }}>Written each morning from public news. Not investment advice.</p>
+      </>) : <p className="mut small">The first brief appears after the next morning run.</p>}
+    </section>
 
     <div className="kpis">
       <div className="kpi"><span>Open roles you can apply to</span><b>{verified.length}</b><em>{active.length - verified.length} more to check</em></div>
